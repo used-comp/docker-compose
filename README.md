@@ -23,8 +23,8 @@
 | [`openproject`](openproject) | 간트 차트, 일정, 작업 관리를 지원하는 프로젝트 관리 도구 | - (이미지에 포함) | http://localhost:18080 |
 | [`plane`](plane) | Jira와 비슷한 이슈/스프린트 관리 도구 | PostgreSQL, Valkey, RabbitMQ, MinIO, Proxy | http://localhost |
 | [`taiga`](taiga) | 스크럼/칸반 중심의 애자일 프로젝트 관리 도구 | PostgreSQL, RabbitMQ | http://localhost:9000 (API: 8000, RabbitMQ 관리: 15672) |
-| [`elasticsearch`](elasticsearch) | 검색/분석 엔진 3노드 클러스터와 시각화 도구 Kibana | Kibana, 인증서 생성용 setup | https://localhost:9200, Kibana: http://localhost:5601 |
-| [`opensearch`](opensearch) | Elasticsearch에서 파생된 검색/분석 엔진 2노드 클러스터 | OpenSearch Dashboards | https://localhost:9200, Dashboards: http://localhost:5601 |
+| [`elasticsearch`](elasticsearch) | 검색/분석 엔진과 시각화 도구 Kibana. 3노드 클러스터(`docker-compose.yaml`)와 단일 노드(`docker-compose.single.yaml`) 중 선택 | Kibana, 인증서 생성용 setup | https://localhost:9200, Kibana: http://localhost:5601 |
+| [`opensearch`](opensearch) | Elasticsearch에서 파생된 검색/분석 엔진. 2노드 클러스터(`docker-compose.yaml`)와 단일 노드(`docker-compose.single.yaml`) 중 선택 | OpenSearch Dashboards | https://localhost:9200, Dashboards: http://localhost:5601 |
 
 그 외 파일
 
@@ -32,7 +32,7 @@
 
 ### 실행 전 확인할 점
 
-- **포트/이름 충돌**: `elasticsearch`와 `opensearch`(9200, 5601), `redmine`과 `redmine/my-redmine`(8086, 컨테이너 이름), `gitlab`과 `plane`(443)은 그대로 동시에 실행할 수 없습니다.
+- **포트/이름 충돌**: `elasticsearch`와 `opensearch`(9200, 5601), `redmine`과 `redmine/my-redmine`(8086, 컨테이너 이름), `gitlab`과 `plane`(443)은 그대로 동시에 실행할 수 없습니다. `elasticsearch`와 `opensearch`는 각각의 클러스터와 단일 노드 구성도 같은 포트를 사용하므로 하나만 실행하세요.
 - **gitea**: 호스트의 `/etc/timezone`과 `/etc/localtime`을 연결합니다. Windows와 macOS에서는 두 줄을 모두 제거하고, RHEL 계열 Linux처럼 `/etc/timezone`만 없는 경우에는 그 줄만 제거하세요. 시간대는 `environment`에 `- TZ=Asia/Seoul`을 추가해 지정할 수 있습니다.
 - **gitlab**: `external_url`을 사용할 도메인으로 바꾸고 DNS나 hosts 파일에 등록하세요. 컨테이너의 SSH 기본 포트는 22이므로 SSH를 2424로 쓰려면 포트를 `2424:22`로 바꾸고 `gitlab_rails['gitlab_shell_ssh_port'] = 2424`를 추가해야 합니다.
 - **redmine**: `Dockerfile`이 `plugins` 폴더를 복사하므로, 빌드 전에 `redmine/plugins` 폴더를 만들어야 합니다.
@@ -97,6 +97,21 @@ docker compose down
 
 > `docker compose down -v`는 named volume까지 삭제하므로 데이터가 사라집니다.
 
+`elasticsearch`와 `opensearch`는 구성에 따라 compose 파일을 선택합니다. 두 구성의 데이터는 서로 다른 볼륨에 저장되어 공유되지 않습니다.
+
+```bash
+cd elasticsearch  # 또는 cd opensearch
+
+# 클러스터 (elasticsearch 3노드, opensearch 2노드)
+docker compose up -d
+
+# 단일 노드 (종료, 로그 확인 등 다른 명령에도 -f 옵션을 똑같이 붙인다)
+docker compose -f docker-compose.single.yaml up -d
+docker compose -f docker-compose.single.yaml down
+```
+
+> 단일 노드에서는 복제본(replica)을 배치할 다른 노드가 없어, 복제본이 1개 이상인 인덱스가 있으면 클러스터 상태가 `yellow`로 표시됩니다. 인덱스의 `number_of_replicas`를 0으로 설정하면 `green`이 됩니다.
+
 환경변수 파일이 필요한 프로젝트는 먼저 아래 작업을 해야 합니다.
 
 ```bash
@@ -125,7 +140,7 @@ docker compose up -d
 
 ### 1. 이미지를 tar로 묶기 (인터넷 환경)
 
-아래 명령은 실행할 프로젝트 폴더 안에서 입력합니다. `plane`은 위의 `COMPOSE_ENV_FILES` 설정을, `elasticsearch`와 `opensearch`는 `.env` 작성을 먼저 하세요.
+아래 명령은 실행할 프로젝트 폴더 안에서 입력합니다. `plane`은 위의 `COMPOSE_ENV_FILES` 설정을, `elasticsearch`와 `opensearch`는 `.env` 작성을 먼저 하세요. `elasticsearch`나 `opensearch`를 단일 노드로 반입할 때는 `docker compose` 명령마다 `-f docker-compose.single.yaml`을 붙이세요.
 
 먼저 폐쇄망 서버에서 CPU 아키텍처를 확인합니다. 모든 운영체제에서 같은 명령을 사용합니다.
 
@@ -193,7 +208,7 @@ gzip images.tar
 ### 2. 반입할 파일 준비
 
 - `images.tar` (또는 `images.tar.gz`)
-- `docker-compose.yml` (또는 `docker-compose.yaml`)
+- `docker-compose.yml` (또는 `docker-compose.yaml`, `docker-compose.single.yaml`)
 - 환경변수 파일: `.env`, `plane.env` (`.env`는 Git에 올라가지 않고 숨김 파일이라 빠뜨리기 쉬움)
 - 볼륨으로 연결하는 폴더: 예) `redmine/my-redmine/plugins`
 
@@ -282,6 +297,7 @@ docker compose up -d --pull never --no-build
 ### 최상위 옵션
 
 - `version`: compose 파일 형식의 버전. 현재 Docker Compose에서는 사용하지 않으며, 적어두면 경고만 출력되므로 생략해도 된다.
+- `name`: 프로젝트 이름. 생략하면 폴더명이 사용되며, 컨테이너, 볼륨, 네트워크를 프로젝트별로 구분하는 데 쓰인다. (`elasticsearch`, `opensearch` 단일 노드) `.env`의 `COMPOSE_PROJECT_NAME`이 있으면 그 값이 우선한다.
 - `services`: 실행할 컨테이너 목록. 하위에 적은 이름(`db`, `redmine` 등)은 같은 네트워크 안에서 호스트명으로 쓸 수 있다.
 - `volumes`: Docker가 관리하는 저장 공간(named volume)을 선언한다.
 	- `driver: local`: 호스트의 로컬 디스크에 저장한다. (default)
